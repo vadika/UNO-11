@@ -1,0 +1,43 @@
+# UNO-11
+
+An Arduino UNO R4 WiFi running 2.9BSD. The ESP32-S3 emulates a PDP-11/44 with three RK05 disks in onboard flash. The RA4M1 displays CPU and disk activity on the LED matrix.
+
+BSD has 264 KiB of RAM with Wi-Fi or 288 KiB offline, a C compiler, 12 terminal games and two Telnet sessions.
+
+<img src="enclosure/PDP-1140-Compact.jpg" alt="PDP-11/40-style enclosure with the UNO R4 WiFi LED matrix visible through the lid" width="480">
+
+[Download the UNO R4 WiFi enclosure](enclosure/PDP-1140-Compact.3mf) (3MF, tray and lid).
+
+## Build
+
+```sh
+./run.sh build-disk    # Python 3.9+ and C++17, downloads verified TUHS archives
+./run.sh build-wifi    # ESP-IDF 5.4.2 or Docker
+./run.sh build-panel   # Arduino CLI with arduino:renesas_uno@1.6.0
+./run.sh test          # Also needs pkg-config and libslirp
+```
+
+Try BSD on the host with `./run.sh bsd`. Enter `rk(0,0)rkunix` at the boot prompt.
+
+## Board
+
+**Back up both processors first.** Installation replaces the Arduino USB bridge and the existing disks. Upload [Panel](Panel) to the RA4M1, then put the [ESP32-S3 in download mode](https://support.arduino.cc/hc/en-us/articles/16379769332892-Restore-the-USB-connectivity-firmware-on-UNO-R4-WiFi-with-espflash).
+
+First install on an 8 MiB board with esptool 4.x and the [prebuilt firmware](firmware/)
+
+```sh
+esptool.py --chip esp32s3 --port PORT write_flash \
+  0x0 firmware/bootloader.bin 0x8000 firmware/partition-table.bin \
+  0xe000 firmware/ota_data_initial.bin 0x10000 firmware/uno11.bin \
+  0x80000 build/net44/packs.bin
+```
+
+For firmware-only updates, write just `firmware/uno11.bin` at `0x10000`.
+
+Open `./run.sh console PORT` at 115200 baud. Press **W** within five seconds for Wi-Fi or **Enter** for offline boot. Set `passwd guest` at the USB root shell before using Telnet. Use a trusted LAN. Telnet is plaintext and saved Wi-Fi credentials are unencrypted. Run `sync` before unplugging.
+
+## Credits
+
+Based on [avr11](https://github.com/davecheney/avr11) and [2.9BSD](https://www.tuhs.org/Archive/Distributions/UCB/2BSD/2.9BSD/). See [avr11 license](AVR11-LICENSE.txt) and [UNIX license](UNIX-LICENSE.txt).
+
+This product includes software developed or owned by Caldera International, Inc.

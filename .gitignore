@@ -1,0 +1,17 @@
+/build/
+__pycache__/
+.DS_Store
+*.log
+*.bin
+!/firmware/Panel.ino.bin
+!/firmware/uno11.bin
+!/firmware/bootloader.bin
+!/firmware/partition-table.bin
+!/firmware/ota_data_initial.bin
+*.elf
+*.map
+*.RK05
+*.password
+.env
+core
+core.*
