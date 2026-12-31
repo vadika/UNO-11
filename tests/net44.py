@@ -58,6 +58,38 @@ def verify_games(s):
     s.sendall(b'q')
     expect(s,b'% ')
 
+def verify_tools(console):
+    console(b'cd /user')
+    console(b"""echo 'main(){printf("split OK");}' > hello.c""")
+    console(b"echo 'all: hello.c' > Makefile; echo '\tcc -i -o hello hello.c' >> Makefile")
+    assert b'split OK' in console(b'make; ./hello')
+    assert b'0000000 000411' in console(b'od -o hello | head -1')
+    assert b'guest:' in console(b'fgrep -f /etc/passwd /etc/passwd')
+    assert b'\n1:root:' in console(b'fgrep -n root: /etc/passwd')
+    assert b'\n42\r\n' in console(b"""echo test | awk '{print 6*7}'""")
+    console(b"echo '%%' > gram.y; echo 'root: ;' >> gram.y")
+    console(b'yacc gram.y')
+    console(b"echo '%%' > scan.l; echo 'a  return 1;' >> scan.l; echo '%%' >> scan.l")
+    console(b'lex scan.l')
+    console(b'cc -i -o parser y.tab.c lex.yy.c -ly -lln')
+    assert b'\n0\r\n' in console(b'./parser < /dev/null; echo $?')
+    assert b'syntax error' in console(b'echo a | ./parser')
+    console(b"""echo 'program hi(output);' > hi.p; echo "begin writeln('Pascal OK') end." >> hi.p""")
+    assert b'Pascal OK' in console(b'pi hi.p && px obj')
+    console(b"""echo '      program hi' > hi.f; echo "      print *, 'Fortran OK'" >> hi.f; echo '      end' >> hi.f""")
+    assert b'Fortran OK' in console(b'f77 hi.f && ./a.out')
+    console(b'cd /')
+
+def verify_editor(s):
+    s.sendall(b'yes lorem-ipsum | head -2048 > lines\r\n')
+    expect(s,b'% ')
+    s.sendall(b'vi lines\r\n')
+    expect(s,b'2048 lines',screen=True)
+    s.sendall(b'Gihello\x1b:wq\r\n')
+    expect(s,b'% ')
+    s.sendall(b'wc lines; rm lines\r\n')
+    assert re.search(rb'2048\s+2048\s+24581 lines',expect(s,b'% '))
+
 def verify():
     path=OUT/'test.bin'
     shutil.copyfile(OUT/'packs.bin',path)
@@ -82,6 +114,7 @@ def verify():
         assert b'login@' in console(b'w')
         assert b'load average:' in console(b'uptime')
         assert b'PASS TCP loopback' in console(b'tcptest')
+        verify_tools(console)
         assert b'/etc/inetd' in console(b'ps ax')
         console(b'su - guest',b'% ')
         assert b'ue0 10.0.2.15' in console(b'dmesg',b'% ')
@@ -130,6 +163,7 @@ def verify():
                             expect(second,b'Password: ')
                             second.sendall(key+b'\r\n')
                             assert key not in expect(second,b'% ')
+                            verify_editor(s)
                             verify_jobs(s)
                             assert console(b'ps ax').count(b'telnetd')==2
                             with socket.create_connection(('127.0.0.1',port),timeout=8) as third:
@@ -200,4 +234,5 @@ if __name__=='__main__':
     finally:
         path.unlink()
     verify()
+    print('PASS split I/D C, make, fgrep, awk, Lex/Yacc, Pascal, Fortran and 2048-line vi edit')
     print('PASS 11/44 reboot, logout, online and offline ps/w/uptime, Ethernet, TCP, denied root and wrong password, inetd, concurrent Telnet sessions as UID/GID 100, logout accounting and VT100 games')

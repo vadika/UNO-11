@@ -97,7 +97,8 @@ def sources(tape):
     def objs(group):return ' '.join(n+'.o' for n in group.split())
     link='ld -X -i -o unix l.o mch.o c.o ioconf.o boot.o '
     sh.append(link+''.join('-Z '+objs(s)+' ' for s in groups)+'-L '+objs(BASE))
-    sh+=['size unix','cd test','cc -i -o tcptest loop.c *.s','sync']
+    sh+=['size unix','cd tools']
+    files['tools']=bsd.DIR
     files['test']=bsd.DIR
     files['pty.h']=file(b'#define NPTY 2\n')
     def patch(name,old,new):
@@ -105,6 +106,8 @@ def sources(tape):
         assert data.count(old)==1,(name,old)
         files[name]=file(data.replace(old,new))
     patch('param.c',b'NBUF\t24',b'NBUF\t12')
+    # The disabled network trace still allocates its ring in 64-byte clicks.
+    patch('syslocal.c',b'nlsize = 01000;',b'nlsize = 16;')
     patch('syslocal.c',b'loattach();',b'loattach(); ueattach();')
     patch('syslocal.c',b'ipintr();',b'{ ueinput(); ipintr(); }')
     # Idle systems can have an empty callout queue for the entire lease.
@@ -121,12 +124,47 @@ def sources(tape):
     files['test/inetd.c']=file(Path('tests/inetd.c').read_bytes())
     files['test/telnetd.c']=file(Path('tests/telnetd.c').read_bytes())
     files['test/arcade.c']=file(Path('tests/arcade.c').read_bytes())
-    sh.insert(-1,'cc -i -o reef arcade.c select.s')
     files['test/netinfo.c']=file(Path('tests/netinfo.c').read_bytes())
-    sh.insert(-1,'cc -i -o ifconfig netinfo.c')
-    sh.insert(-1,'cc -i -o telnetd telnetd.c select.s setpgrp.s')
-    sh.insert(-1,'cc -i -o inetd inetd.c *.s')
-    sh.insert(-1,'strip inetd telnetd ifconfig tcptest reef')
+    with bsd.archive('usr.tar.gz',bsd.USR_SHA) as usr:
+        for name in ('cc.c','fgrep.c'):
+            files['tools/'+name]=file(usr.extractfile('./src/cmd/'+name).read())
+        for name in ('main.c','yyerror.c'):
+            files['tools/'+name]=file(usr.extractfile('./src/cmd/yacc/lib/'+name).read())
+    # The original driver consumes -i without passing it to ld.
+    patch('tools/cc.c',b'iflag++;\n\t\t\tbreak;',b'iflag++;\n\t\t\tgoto passa;')
+    patch('tools/yyerror.c',b'fpprint(stderr',b'fprintf(stderr')
+    # Keep trie pointers stable while growing in 512-byte chunks instead of
+    # reserving 6000 nodes for every search.
+    patch('tools/fgrep.c',b'} w[MAXSIZ], *smax, *q;',b"""} w[1], *smax, *q;
+
+struct words *more()
+{
+    static int used=1, left;
+    static struct words *p;
+    char *calloc();
+
+    if (used++ >= MAXSIZ) overflo();
+    if (!left) {
+        p = (struct words *)calloc(64, sizeof *p);
+        if (!p) overflo();
+        left = 64;
+    }
+    left--;
+    return smax = p++;
+}""")
+    fgrep=files['tools/fgrep.c'][-1]
+    fgrep,n=re.subn(rb'if \(smax >= &w\[MAXSIZ - ?1\]\) overflo\(\);\s*',b'',fgrep)
+    assert n==fgrep.count(b'++smax')==4
+    files['tools/fgrep.c']=file(fgrep.replace(b'++smax',b'more()').replace(b'%5ld:',b'%ld:'))
+    # The compiler must run on the 11/40 bootstrap guest. Its output runs on the 11/44.
+    sh+=['cc -O -DMENLO_OVLY -n -s -o cc cc.c',
+         './cc -O -c main.c yyerror.c','ar rc liby.a main.o yyerror.o',
+         './cc -O -i -s -o fgrep fgrep.c','cd ../test',
+         '../tools/cc -O -i -s -o tcptest loop.c *.s',
+         '../tools/cc -O -i -s -o reef arcade.c select.s',
+         '../tools/cc -O -i -s -o ifconfig netinfo.c',
+         '../tools/cc -O -i -s -o telnetd telnetd.c select.s setpgrp.s',
+         '../tools/cc -O -i -s -o inetd inetd.c *.s','sync']
     files['makeit']=file(('\n'.join(sh)+'\n').encode())
     files['test/loop.c']=file(Path('tests/loop.c').read_bytes())
     for n in ('socket','accept','connect','hton'):
@@ -163,6 +201,9 @@ def build():
     kernel=extract(fs,'unix')
     (OUT/'unix').write_bytes(kernel)
     extra={'nettest':bsd.DIR,'bin/tcptest':file(extract(fs,'test/tcptest'),0o100755),
+           'usr/lib/liby.a':file(extract(fs,'tools/liby.a')),
+           'bin/cc':file(extract(fs,'tools/cc'),0o100755),
+           'bin/fgrep':file(extract(fs,'tools/fgrep'),0o100755),
            'etc/psdatabase':file(extract(fs,'psdatabase'))}
     inetd=extract(fs,'test/inetd')
     (OUT/'inetd').write_bytes(inetd)

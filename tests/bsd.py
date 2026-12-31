@@ -5,6 +5,7 @@ from pathlib import Path
 OUT=Path('build/bsd')
 URL='https://www.tuhs.org/Archive/Distributions/UCB/2BSD/2.9BSD/'
 GAMES='arithmetic backgammon bj chess cubic moo reversi snake snscore ttt wump'.split()
+USR_SHA='f2b0ad29bd71991dc682f3ce6dc507e4cf3c3327d8e8315a438fa6235ef7b2ef'
 BLOCK=1024
 PACK=4872*512
 def archive(name,digest,url=URL):
@@ -102,6 +103,17 @@ def tree(t,keep):
         else:files[path]=(0o100000|m.mode,m.uid,m.gid,t.extractfile(m).read())
     return files
 
+def strip_programs(files,paths):
+    # Some tape executables have stale bytes past the load image even with no symbols.
+    for path in paths:
+        *meta,data=files[path]
+        h=struct.unpack_from('<16H',data)
+        end=16+h[1]+h[2]
+        if h[0] in (0o430,0o431):end+=16+sum(h[9:])
+        if h[0] not in (0o407,0o410,0o411,0o430,0o431) or h[7]!=1 or end+h[4]>len(data):
+            raise ValueError('unexpected executable: '+path)
+        files[path]=(*meta,data[:8]+words(0)+data[10:end])
+
 def build(kernel=None, extras=None):
     OUT.mkdir(parents=True,exist_ok=True)
     with archive('root.tar.gz','b3ee7908be3dbfd8a49f8319dbb3abaf599c063a3c768b5c282044f81b7183b8') as t:
@@ -167,11 +179,20 @@ def build(kernel=None, extras=None):
             root[path]=(*meta,data+entry)
         user['guest']=(0o40700,100,100,b'')
         user['guest/.cshrc']=(0o100600,100,100,b'set path = ( /bin /usr/bin /usr/ucb /etc /usr/games )\n')
-    images=[mkfs(root,2000,loader)]
-    with archive('usr.tar.gz','f2b0ad29bd71991dc682f3ce6dc507e4cf3c3327d8e8315a438fa6235ef7b2ef') as t:
+    with archive('usr.tar.gz',USR_SHA) as t:
+        libs=set()
+        if telnetd:
+            libs={'lib/'+name for name in ('ex3.7strings lex lex/ncform libln.a yaccpar '
+                  'pi1.2strings how_pi npx_header libF77.a libU77.a libI77.a').split()}
+            # /bin/vi, ex, view and e are hard links to edit. Keep csh's smaller private data.
+            for name in ('ex','adb','make','restor'):
+                path='bin/edit' if name=='ex' else 'bin/'+name
+                root[path]=(*root[path][:3],t.extractfile('./70/'+name).read())
+            strip_programs(root,'bin/edit bin/df bin/chown bin/rmdir bin/newgrp bin/yes'.split())
         usr=tree(t,lambda p:p in ('bin','lib','tmp','adm','ucb','lib/libm.a','lib/libtermlib.a',
                    'lib/libcurses.a','lib/libtermcap.a','ucb/w','ucb/uptime','ucb/clear',
-                   'ucb/whoami','ucb/more','ucb/head','ucb/strings','ucb/which','ucb/tset','ucb/vmstat') or p.startswith(('include/','bin/')) or p=='include')
+                   'ucb/whoami','ucb/more','ucb/head','ucb/strings','ucb/which','ucb/tset','ucb/vmstat') or p.startswith(('include/','bin/')) or p=='include'
+                   or p in libs)
         if arcade:
             usr['games']=usr['games/lib']=DIR
             for name in GAMES:
@@ -184,11 +205,11 @@ def build(kernel=None, extras=None):
             for name in GAMES+['reef','quarry']:
                 usr['bin/'+name]=(0,0,0,'games/'+name)
     if telnetd:
+        usr['lib/liby.a']=root.pop('usr/lib/liby.a')
+        strip_programs(usr,'bin/pix bin/remind bin/delrem bin/prfile bin/ovadb bin/crypt bin/login games/wump ucb/w'.split())
         usr['net44']=(0o40700,0,0,b'')
         usr['net44/telnetd']=telnetd
-    images.append(mkfs(usr,2436))
-    images.append(mkfs(user,2436))
-    packs=b''.join(images)
+    packs=mkfs(root,2000,loader)+mkfs(usr,2436)+mkfs(user,2436)
     pages=len(packs)//4096
     header=struct.pack('<IIH',0x394b5250,1,pages)+words(*range(pages))
     checkpoint=header+struct.pack('<I',zlib.crc32(header))
