@@ -188,6 +188,9 @@ def build(kernel=None, extras=None):
             for name in ('ex','adb','make','restor'):
                 path='bin/edit' if name=='ex' else 'bin/'+name
                 root[path]=(*root[path][:3],t.extractfile('./70/'+name).read())
+            # A sticky editor would retain 147 swap blocks after its last exit.
+            mode,*entry=root['bin/edit']
+            root['bin/edit']=(mode & ~0o1000,*entry)
             strip_programs(root,'bin/edit bin/df bin/chown bin/rmdir bin/newgrp bin/yes'.split())
         usr=tree(t,lambda p:p in ('bin','lib','tmp','adm','ucb','lib/libm.a','lib/libtermlib.a',
                    'lib/libcurses.a','lib/libtermcap.a','ucb/w','ucb/uptime','ucb/clear',

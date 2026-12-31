@@ -106,6 +106,24 @@ def sources(tape):
         assert data.count(old)==1,(name,old)
         files[name]=file(data.replace(old,new))
     patch('param.c',b'NBUF\t24',b'NBUF\t12')
+    # Match the three-part swap allocator. Reserve just as much space as
+    # before, but allow 32 KiB and the user area to occupy separate holes.
+    sys1=files['sys1.c'][-1]
+    start=sys1.index(b'if ((a = malloc(swapmap, ctod(maxmem))) == 0)')
+    end=sys1.index(b'a = 0;',start)
+    patch('sys1.c',sys1[start:end],b"""{
+        memaddr slot[3];
+        int data = ctod(stoc(4));
+        int large = ctod(maxmem) - data - ctod(USIZE);
+        if (!malloc3(swapmap, large, data, ctod(USIZE), slot)) {
+            u.u_error = ENOMEM;
+            goto out;
+        }
+        mfree(swapmap, ctod(USIZE), slot[2]);
+        mfree(swapmap, data, slot[1]);
+        mfree(swapmap, large, slot[0]);
+    }
+    """)
     # The disabled network trace still allocates its ring in 64-byte clicks.
     patch('syslocal.c',b'nlsize = 01000;',b'nlsize = 16;')
     patch('syslocal.c',b'loattach();',b'loattach(); ueattach();')

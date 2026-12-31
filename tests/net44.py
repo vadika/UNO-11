@@ -81,14 +81,29 @@ def verify_tools(console):
     console(b'cd /')
 
 def verify_editor(s):
+    # Keep several shell images swapped out while the editor grows and exits.
+    for _ in range(4):
+        s.sendall(b'csh -f\r\n')
+        expect(s,b'% ')
+    s.sendall(b'vi small\r\n')
+    expect(s,b'~',screen=True)
+    s.sendall(b'ixxx\x1b:wq\r\n')
+    expect(s,b'% ')
+    s.sendall(b'ls small\r\n')
+    assert b'\r\nsmall\r\n' in expect(s,b'% ')
     s.sendall(b'yes lorem-ipsum | head -2048 > lines\r\n')
     expect(s,b'% ')
     s.sendall(b'vi lines\r\n')
     expect(s,b'2048 lines',screen=True)
     s.sendall(b'Gihello\x1b:wq\r\n')
     expect(s,b'% ')
-    s.sendall(b'wc lines; rm lines\r\n')
+    s.sendall(b'ls lines\r\n')
+    assert b'\r\nlines\r\n' in expect(s,b'% ')
+    s.sendall(b'wc lines; rm small lines\r\n')
     assert re.search(rb'2048\s+2048\s+24581 lines',expect(s,b'% '))
+    for _ in range(4):
+        s.sendall(b'exit\r\n')
+        expect(s,b'% ')
 
 def verify():
     path=OUT/'test.bin'
@@ -163,6 +178,7 @@ def verify():
                             expect(second,b'Password: ')
                             second.sendall(key+b'\r\n')
                             assert key not in expect(second,b'% ')
+                            console(b'/etc/cron')
                             verify_editor(s)
                             verify_jobs(s)
                             assert console(b'ps ax').count(b'telnetd')==2
@@ -235,4 +251,4 @@ if __name__=='__main__':
         path.unlink()
     verify()
     print('PASS split I/D C, make, fgrep, awk, Lex/Yacc, Pascal, Fortran and 2048-line vi edit')
-    print('PASS 11/44 reboot, logout, online and offline ps/w/uptime, Ethernet, TCP, denied root and wrong password, inetd, concurrent Telnet sessions as UID/GID 100, logout accounting and VT100 games')
+    print('PASS 11/44 reboot, logout, online and offline ps/w/uptime, Ethernet, TCP, denied root and wrong password, inetd, post-vi fork under swap pressure, concurrent Telnet sessions as UID/GID 100, logout accounting and VT100 games')
