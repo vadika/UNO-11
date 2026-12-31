@@ -8,6 +8,16 @@ BSD has 264 KiB of RAM with Wi-Fi or 288 KiB offline, a C compiler, 12 terminal 
 
 [Download the UNO R4 WiFi enclosure](enclosure/PDP-1140-Compact.3mf) (3MF, tray and lid).
 
+## How it fit
+
+The first Telnet session worked. The second got `Connection refused`. By then we had squeezed a PDP-11, three disks and 2.9BSD into an Arduino. Now we needed room for one more terminal.
+
+The three RK05 disks alone took just over 7 MiB of the ESP32-S3’s 8 MiB of flash. We built the firmware for size and gave it a 448 KiB slot. To keep small writes cheap, the emulator packs four 1 KiB BSD blocks into one 4 KiB flash sector. One core runs the PDP-11 while the other handles disk requests.
+
+The PDP-11 needed its RAM in one piece, so we reserved 288 KiB before allocating the disk map. If you choose Wi-Fi at boot, the emulator hands the last 24 KiB back to the Wi-Fi driver. Inside BSD, we halved the number of disk buffers from 24 to 12.
+
+We gave BSD two pseudo-terminals and let `inetd` start a fresh Telnet server for each connection. This time the second login worked. We ran `w` and saw two users on `ttyp0` and `ttyp1`, sharing 264 KiB.
+
 ## Build
 
 ```sh
