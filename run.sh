@@ -10,36 +10,16 @@ if [[ -z ${SSL_CERT_FILE:-} && -r /etc/ssl/certs/ca-certificates.crt ]]; then
   export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 fi
 
-build_host(){
-  # The stock 11/40 guest compiles the split I/D 11/44 kernel.
-  mkdir -p build/net44
-  c++ -std=c++17 -O2 -IEmulator tests/host.cpp Emulator/*.cpp -o build/host
-  c++ -std=c++17 -O2 -IEmulator -DUNO11_44 tests/host.cpp Emulator/*.cpp -o build/net44/offline
+build(){
+  if ! command -v make >/dev/null && [[ -e /etc/NIXOS ]]; then
+    export PATH="$(nix-build --no-out-link '<nixpkgs>' -A gnumake)/bin:$PATH"
+  fi
+  make "$@"
 }
 
 case "${1:-test}" in
-  test|test-net44)
-    build_host
-    cmp Panel/Link.h Emulator/Link.h
-    c++ -std=c++17 -O2 -DUNO11_44 -IEmulator tests/bus.cpp Emulator/*.cpp -o build/bus
-    build/bus
-    if [[ -e /etc/NIXOS ]]; then
-      slirp=$(nix-build --no-out-link '<nixpkgs>' -A libslirp)
-      headers=$(nix-build --no-out-link '<nixpkgs>' -A libslirp.dev)
-      flags=("-I$headers/include" "-L$slirp/lib" -lslirp)
-    else
-      read -r -a flags <<<"$(pkg-config --cflags --libs slirp)"
-    fi
-    c++ -std=c++17 -O2 -DUNO11_44 -DUNO11_NET_TEST -IEmulator -Itests \
-      tests/host.cpp Emulator/*.cpp "${flags[@]}" -o build/net44/host
-    python3 tests/net44.py
-    for test in check packs; do
-      c++ -std=c++17 -O2 -IEmulator "tests/$test.cpp" -o "build/$test"
-      "build/$test"
-    done ;;
-  build-disk)
-    build_host
-    python3 tests/bsd44.py ;;
+  test|test-net44) build test ;;
+  build-disk) build disk ;;
   build-wifi)
     flags=(-DUNO11_WIFI=ON '-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.wifi')
     if command -v idf.py >/dev/null; then
@@ -65,16 +45,16 @@ case "${1:-test}" in
     if [[ $OSTYPE == darwin* ]]; then exec screen "$port" 115200; fi
     exec picocom --noreset -b 115200 "$port" ;;
   bsd)
-    build_host
+    build build/net44/offline
     if [[ ! -f build/net44/host.bin ]]; then
-      if [[ ! -f build/net44/packs.bin ]]; then python3 tests/bsd44.py; fi
+      build disk
       cp build/net44/packs.bin build/net44/host.bin
     fi
     echo 'At 70Boot, enter rk(0,0)rkunix. Sync before exiting with Ctrl-^.'
     saved=$(stty -g)
     trap 'stty "$saved"' EXIT
     stty raw -echo
-    python3 tests/terminal.py build/net44/offline build/net44/host.bin ;;
+    python3 tools/terminal.py build/net44/offline build/net44/host.bin ;;
   *)
     echo 'Usage: ./run.sh {test|test-xtensa|build-disk|build-wifi|build-panel|bsd|console [PORT]}' >&2
     exit 2 ;;

@@ -28,11 +28,17 @@ static Slirp* start(){
   cb.clock_get_ns=clockNs;
   cb.send_packet=receive;
   cb.guest_error=[](const char* msg,void*){fprintf(stderr,"slirp: %s\n",msg);};
-  cb.register_poll_socket=[](int,void*){};
-  cb.unregister_poll_socket=[](int,void*){};
   cb.notify=[](void*){};
   SlirpConfig c{};
+#if SLIRP_CONFIG_VERSION_MAX >= 6
   c.version=6;
+  cb.register_poll_socket=[](int,void*){};
+  cb.unregister_poll_socket=[](int,void*){};
+#else
+  c.version=4;
+  cb.register_poll_fd=[](int,void*){};
+  cb.unregister_poll_fd=[](int,void*){};
+#endif
   c.in_enabled=true;
   c.vnetwork.s_addr=inet_addr("10.0.2.0");
   c.vnetmask.s_addr=inet_addr("255.255.255.0");
@@ -59,14 +65,19 @@ static Slirp* net(){
 static void pump(){
   fds.clear();
   uint32_t timeout=0;
-  slirp_pollfds_fill_socket(net(),&timeout,[](int fd,int ev,void*){
+  auto add=[](int fd,int ev,void*){
     short mask=0;
     if(ev&SLIRP_POLL_IN)mask|=POLLIN;
     if(ev&SLIRP_POLL_OUT)mask|=POLLOUT;
     if(ev&SLIRP_POLL_PRI)mask|=POLLPRI;
     fds.push_back({fd,mask,0});
     return int(fds.size()-1);
-  },nullptr);
+  };
+#if SLIRP_CONFIG_VERSION_MAX >= 6
+  slirp_pollfds_fill_socket(net(),&timeout,add,nullptr);
+#else
+  slirp_pollfds_fill(net(),&timeout,add,nullptr);
+#endif
   int rc=poll(fds.data(),fds.size(),0);
   slirp_pollfds_poll(net(),rc<0,[](int i,void*){
     short r=fds[i].revents;

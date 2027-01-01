@@ -21,11 +21,13 @@ We gave BSD two pseudo-terminals and let `inetd` start a fresh Telnet server for
 ## Build
 
 ```sh
-./run.sh build-disk    # Python 3.9+ and C++17, downloads verified TUHS archives
+./run.sh build-disk    # GNU Make, Python 3.9+, C++17 and two verified TUHS archives
 ./run.sh build-wifi    # ESP-IDF 5.4.2 or Docker
 ./run.sh build-panel   # Arduino CLI with arduino:renesas_uno@1.6.0
 ./run.sh test          # Also needs pkg-config and libslirp
 ```
+
+`make disk` builds `build/net44/packs.bin`. The stock 11/40 guest runs [bsd/build.sh](bsd/build.sh) to compile the RK loader, tools, applications and [11/44 kernel](bsd/sys/build.sh). The host packs them with [startup files](bsd/root) and the original 2.9BSD binaries. `make test` runs the host and guest suites on disposable disks.
 
 Try BSD on the host with `./run.sh bsd`. Enter `rk(0,0)rkunix` at the boot prompt.
 
@@ -48,6 +50,6 @@ Open `./run.sh console PORT` at 115200 baud. Press **W** within five seconds for
 
 ## Credits
 
-Based on [avr11](https://github.com/davecheney/avr11) and [2.9BSD](https://www.tuhs.org/Archive/Distributions/UCB/2BSD/2.9BSD/). See [avr11 license](AVR11-LICENSE.txt) and [UNIX license](UNIX-LICENSE.txt).
+Based on [avr11](https://github.com/davecheney/avr11), [2.9BSD](https://www.tuhs.org/Archive/Distributions/UCB/2BSD/2.9BSD/) and its [August 1985 network kernel](https://www.tuhs.org/Archive/Distributions/UCB/2BSD/2.9-derivatives/2.9BSD-Patch/). See [avr11 license](AVR11-LICENSE.txt) and [UNIX license](UNIX-LICENSE.txt).
 
 This product includes software developed or owned by Caldera International, Inc.

@@ -1,0 +1,3 @@
+/dev/rk0:/:rw:1:1
+/dev/rk1:/usr:rw:1:2
+/dev/rk2:/user:rw:1:2

@@ -1,7 +1,7 @@
 """Test the 11/44 Telnet login through loopback-only Ethernet forwarding."""
 import os, re, secrets, select, shutil, socket, subprocess, time
 from pathlib import Path
-import bsd, bsd44
+from guest import boot
 
 OUT=Path('build/net44')
 
@@ -90,7 +90,8 @@ def verify_editor(s):
     s.sendall(b'ixxx\x1b:wq\r\n')
     expect(s,b'% ')
     s.sendall(b'ls small\r\n')
-    assert b'\r\nsmall\r\n' in expect(s,b'% ')
+    listing=expect(s,b'% ')
+    assert b'\r\nsmall\r\n' in listing,listing
     s.sendall(b'yes lorem-ipsum | head -2048 > lines\r\n')
     expect(s,b'% ')
     s.sendall(b'vi lines\r\n')
@@ -98,7 +99,8 @@ def verify_editor(s):
     s.sendall(b'Gihello\x1b:wq\r\n')
     expect(s,b'% ')
     s.sendall(b'ls lines\r\n')
-    assert b'\r\nlines\r\n' in expect(s,b'% ')
+    listing=expect(s,b'% ')
+    assert b'\r\nlines\r\n' in listing,listing
     s.sendall(b'wc lines; rm small lines\r\n')
     assert re.search(rb'2048\s+2048\s+24581 lines',expect(s,b'% '))
     for _ in range(4):
@@ -239,13 +241,11 @@ def verify_restart(path):
         p.wait()
 
 if __name__=='__main__':
-    bsd.build()
-    bsd44.build()
     path=OUT/'offline.bin'
     shutil.copyfile(OUT/'packs.bin',path)
     try:
-        bsd.boot(path,[('ifconfig','lo0:'),('ifconfig ue0','no such interface'),('ps','COMMAND'),('w','login@'),('uptime','load average:'),
-                       ('tcptest','PASS TCP loopback')],OUT/'offline',bsd44.BANNER)
+        boot(path,[('ifconfig','lo0:'),('ifconfig ue0','no such interface'),('ps','COMMAND'),('w','login@'),('uptime','load average:'),
+                       ('tcptest','PASS TCP loopback')],OUT/'offline',"2.9BSD UNO-11 PDP-11/44 UCB_NET")
         verify_restart(path)
     finally:
         path.unlink()

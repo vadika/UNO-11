@@ -239,7 +239,7 @@ public:
   }
 };
 
-// The 2.9BSD kernel built by tests/bsd44.py reserves the tail of RK0
+// The 2.9BSD kernel reserves the tail of RK0
 // for swap. Only writes allocate a page, so every resident page is dirty.
 class SwapCache {
 public:
