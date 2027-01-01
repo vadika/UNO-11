@@ -38,13 +38,17 @@ build/bus: tests/bus.cpp $(EMULATOR) $(HEADERS) idf/main/autoboot.h | build
 build/check build/packs: build/%: tests/%.cpp $(HEADERS) | build
 	$(CXX17) $< -o $@
 
+build/lander: tests/lander.cpp tools/xy/main/lander.h tools/xy/main/trace.h idf/main/tek4010.h | build
+	$(CXX17) -Itools/xy/main -Iidf/main $< -o $@
+
 test: test-host test-bsd
 
-test-host: build/bus build/check build/packs
+test-host: build/bus build/check build/packs build/lander
 	cmp Panel/Link.h Emulator/Link.h
 	build/bus
 	build/check
 	build/packs
+	build/lander
 
 test-bsd: $(DISK) build/net44/offline build/net44/host
 	PYTHONPATH=tools python3 tests/bootstrap.py

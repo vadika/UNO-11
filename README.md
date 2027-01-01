@@ -2,7 +2,7 @@
 
 An Arduino UNO R4 WiFi running 2.9BSD. The ESP32-S3 emulates a PDP-11/44 with three RK05 disks in onboard flash. The RA4M1 displays CPU and disk activity on the LED matrix.
 
-BSD has 264 KiB of RAM with Wi-Fi or 288 KiB offline, a C compiler, 12 terminal games and two Telnet sessions.
+BSD has 264 KiB of RAM with Wi-Fi or 288 KiB offline, a C compiler, 12 text games, a vector lander and two Telnet sessions.
 
 <img src="enclosure/PDP-1140-Compact.jpg" alt="PDP-11/40-style enclosure with the UNO R4 WiFi LED matrix visible through the lid" width="480">
 
@@ -96,6 +96,8 @@ Press **W** within five seconds to enter the SSID, Wi-Fi password and allowed Te
 At `#`, run `df` and check for `/`, `/usr` and `/user`. Run `sync` before unplugging.
 
 For Wi-Fi, run `ifconfig ue0` and `passwd guest` at the USB console. From an allowed computer, run `telnet BOARD_IP` using the address from `ifconfig` and log in as `guest`. Use a trusted LAN. Telnet is plaintext and saved Wi-Fi credentials are unencrypted.
+
+Run `lander` at the USB console for the X-Y scope game. BSD sends a single stroke per frame using full Tektronix 4010 coordinates. The ESP drives J6 GPIO42 and GPIO41 with weak pulls. Use two 1× probes grounded to board GND, AC coupling, 500 mV/div and 1 ms/div. Center both channels before selecting X-Y. Press **R** to fly, **J/L** to steer, **Space** to thrust, **P** to pause, **4** for autopilot and **Q** to quit.
 
 ## Updates
 

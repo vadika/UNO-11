@@ -231,8 +231,9 @@ def install_guest_build(root, usr, fs):
     usr["net44"] = (0o40700, 0, 0, b"")
     usr["net44/telnetd"] = file(extract(fs, "apps/telnetd"), 0o700)
     usr["games/reef"] = file(extract(fs, "apps/reef"), 0o755)
+    usr["games/lander"] = file(extract(fs, "apps/lander"), 0o755)
     usr["games/quarry"] = link("games/reef")
-    for name in GAMES + ["reef", "quarry"]:
+    for name in GAMES + ["reef", "quarry", "lander"]:
         usr["bin/" + name] = link("games/" + name)
 
 
@@ -259,6 +260,7 @@ def build():
         ("unix", root["unix"]),
         ("inetd", root["etc/inetd"]),
         ("telnetd", usr["net44/telnetd"]),
+        ("lander", usr["games/lander"]),
     ]:
         (OUT / name).write_bytes(entry[3])
     (OUT / "packs.bin").write_bytes(image)

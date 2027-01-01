@@ -8,6 +8,9 @@
 #include <Arduino.h>
 #else
 #include "native.h"
+#include "esp_freertos_hooks.h"
+#include "scope.h"
+#include "tek4010.h"
 #ifdef UNO11_WIFI
 #include "ethernet.h"
 #include "autoboot.h"
@@ -89,6 +92,50 @@ static SwapCache swapCache;
 static bool regs,consolePending;
 struct Frame {uint16_t rows[8];bool registers;};
 static QueueHandle_t frames;
+#ifndef ARDUINO_ARCH_ESP32
+struct ScopeFrame { xy::Frame points; bool clear; };
+static QueueHandle_t plots;
+static std::atomic<unsigned> scans,plotCount,peakScan,peakPlot;
+static std::atomic<bool> drawing;
+static unsigned droppedStatus;
+
+// Core 0's idle hook can immediately repeat a trace without forcing a
+// one-tick pause for the idle watchdog. Never wait here for a new plot.
+static bool displayPlot(){
+  static ScopeFrame trace;
+  static uint32_t updated,previous;
+  bool active=drawing.load();
+  uint32_t now=micros();
+  if(xQueueReceive(plots,&trace,0)){
+    if(trace.clear){
+      drawing=false;
+      return true;
+    }
+    if(!active){
+      if(!xy::checkPulls()){xy::release();return true;}
+      drawing=true;
+      previous=now;
+    }else if(now-updated>peakPlot.load()){
+      peakPlot=now-updated;
+    }
+    updated=now;
+    ++plotCount;
+  }else if(!active){
+    return true;
+  }
+  // Release the probe pins even if the guest was killed mid-frame.
+  if(now-updated>1500000){
+    drawing=false;
+    return true;
+  }
+  xy::scanFrame(trace.points);
+  now=micros();
+  if(now-previous>peakScan.load())peakScan=now-previous;
+  previous=now;
+  ++scans;
+  return false;
+}
+#endif
 static std::atomic<uint32_t> sent,loaded,changes,waitFrames,readFrames,writeFrames;
 static void checkPanel(bool registers){
   static panel::Decoder reply;
@@ -147,17 +194,39 @@ static uint8_t output[64];
 static unsigned pending;
 static void sendOutput(){
   if(!pending)return;
+#ifndef ARDUINO_ARCH_ESP32
+  // The host may have closed its terminal while the USB cable still powers
+  // the board. A full status queue must not stall the PDP-11's clock.
+  if(drawing.load()){
+    if(!usb_serial_jtag_write_bytes(output,pending,0))++droppedStatus;
+    pending=0;
+    return;
+  }
+#endif
   writeConsole(output,pending);
   consolePending=true;
   pending=0;
 }
-void outputByte(uint8_t c){
+static void consoleByte(uint8_t c){
   if(!c || c==127)return;
 #ifdef UNO11_WIFI
   autoboot.observe(c);
 #endif
   output[pending++]=c;
   if(pending==sizeof output)sendOutput();
+}
+void outputByte(uint8_t c){
+#ifdef ARDUINO_ARCH_ESP32
+  consoleByte(c);
+#else
+  static Tek4010 terminal;
+  terminal.put(c,consoleByte,[](const Tek4010::Plot &plot){
+    ScopeFrame frame{};
+    frame.clear=!plot.count;
+    if(!frame.clear)plot.render(frame.points);
+    xQueueOverwrite(plots,&frame);
+  });
+#endif
 }
 int inputByte(){
   static uint32_t last;
@@ -175,6 +244,10 @@ int inputByte(){
                   regs?"registers":"classic",sent.load(),loaded.load(),changes.load(),
                   waitFrames.load(),esp_get_free_heap_size(),esp_get_minimum_free_heap_size(),
                   readFrames.load(),writeFrames.load());
+#ifndef ARDUINO_ARCH_ESP32
+    consolePrintf("X-Y scans=%u plots=%u peak_us=%u plot_us=%u dropped=%u\r\n",
+                  scans.load(),plotCount.load(),peakScan.exchange(0),peakPlot.exchange(0),droppedStatus);
+#endif
     consolePending=true;
     return -1;
   }
@@ -213,13 +286,19 @@ void boardStart(){
     if(!page)fail("Cannot allocate swap cache");
   }
   frames=xQueueCreate(1,sizeof(Frame));
-#ifndef ARDUINO_ARCH_ESP32
+#ifdef ARDUINO_ARCH_ESP32
+  constexpr int panelCore=0;
+#else
+  constexpr int panelCore=1;
   jobs=xQueueCreate(1,sizeof(rk11::Request*));
   results=xQueueCreate(1,sizeof(bool));
+  plots=xQueueCreate(1,sizeof(ScopeFrame));
+  if(!plots || esp_register_freertos_idle_hook_for_cpu(displayPlot,0)!=ESP_OK)
+    fail("Cannot start scope");
   if(!jobs || !results || xTaskCreatePinnedToCore(diskLoop,"rk05",4096,nullptr,2,nullptr,0)!=pdPASS)
     fail("Cannot start disk worker");
 #endif
-  if(!frames || xTaskCreatePinnedToCore(panelLoop,"panel",2304,nullptr,1,nullptr,0)!=pdPASS)
+  if(!frames || xTaskCreatePinnedToCore(panelLoop,"panel",2304,nullptr,1,nullptr,panelCore)!=pdPASS)
     fail("Cannot start panel");
   // Wait briefly for a USB terminal. The second-stage loader waits for a kernel name.
   for(int i=0;i<100 && !connected();i++)delay(10);

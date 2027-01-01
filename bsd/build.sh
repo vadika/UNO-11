@@ -18,6 +18,7 @@ ar rc liby.a main.o yyerror.o
 cd ../apps
 ../tools/cc -O -i -s -o tcptest loop.c *.s
 ../tools/cc -O -i -s -o reef arcade.c select.s
+../tools/cc -O -i -s -o lander lander.c select.s
 ../tools/cc -O -i -s -o ifconfig netinfo.c
 ../tools/cc -O -i -s -o telnetd telnetd.c select.s setpgrp.s
 ../tools/cc -O -i -s -o inetd inetd.c *.s

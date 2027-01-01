@@ -20,14 +20,25 @@ build(){
 case "${1:-test}" in
   test|test-net44) build test ;;
   build-disk) build disk ;;
-  build-wifi)
-    flags=(-DUNO11_WIFI=ON '-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.wifi')
-    if command -v idf.py >/dev/null; then
-      exec idf.py -C idf -B "$PWD/build/wifi" "${flags[@]}" build
+  build-wifi|build-xy)
+    target=${1#build-}
+    if [[ $target == wifi ]]; then
+      project=idf
+      args=(-DUNO11_WIFI=ON '-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.wifi' build)
+    else
+      project=tools/xy
+      args=(gen_project_binary)
     fi
-    exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
-      -v "$PWD:/project" -w /project espressif/idf:v5.4.2 \
-      idf.py -C idf -B /project/build/wifi "${flags[@]}" build ;;
+    if command -v idf.py >/dev/null; then
+      idf.py -C "$project" -B "$PWD/build/$target" "${args[@]}"
+    else
+      docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -v "$PWD:/project" -w /project espressif/idf:v5.4.2 \
+        idf.py -C "$project" -B "/project/build/$target" "${args[@]}"
+    fi
+    if [[ $target == xy ]]; then
+      echo 'RAM only. After syncing BSD and closing the console, use esptool.py --chip esp32s3 --port PORT --before usb_reset --no-stub load_ram build/xy/xy.bin'
+    fi ;;
   build-panel)
     exec arduino-cli compile -b arduino:renesas_uno:unor4wifi --build-path "$PWD/build/panel" Panel ;;
   test-xtensa)
@@ -56,6 +67,6 @@ case "${1:-test}" in
     stty raw -echo
     python3 tools/terminal.py build/net44/offline build/net44/host.bin ;;
   *)
-    echo 'Usage: ./run.sh {test|test-xtensa|build-disk|build-wifi|build-panel|bsd|console [PORT]}' >&2
+    echo 'Usage: ./run.sh {test|test-xtensa|build-disk|build-wifi|build-xy|build-panel|bsd|console [PORT]}' >&2
     exit 2 ;;
 esac
